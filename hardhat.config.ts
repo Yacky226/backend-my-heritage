@@ -39,5 +39,23 @@ export default defineConfig({
       url: configVariable("SEPOLIA_RPC_URL"),
       accounts: [configVariable("SEPOLIA_PRIVATE_KEY")],
     },
+    baseSepolia: {
+      type: "http",
+      chainType: "op",
+      url: configVariable("BASE_SEPOLIA_RPC_URL"),
+      accounts: [configVariable("BASE_SEPOLIA_PRIVATE_KEY")],
+    },
+    arbitrumSepolia: {
+      type: "http",
+      chainType: "generic",
+      url: configVariable("ARBITRUM_SEPOLIA_RPC_URL"),
+      accounts: [configVariable("ARBITRUM_SEPOLIA_PRIVATE_KEY")],
+    },
+    optimismSepolia: {
+      type: "http",
+      chainType: "op",
+      url: configVariable("OPTIMISM_SEPOLIA_RPC_URL"),
+      accounts: [configVariable("OPTIMISM_SEPOLIA_PRIVATE_KEY")],
+    },
   },
 });

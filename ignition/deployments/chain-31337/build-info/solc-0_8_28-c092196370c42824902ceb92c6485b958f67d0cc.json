@@ -1,0 +1,49 @@
+{
+  "_format": "hh3-sol-build-info-1",
+  "id": "solc-0_8_28-c092196370c42824902ceb92c6485b958f67d0cc",
+  "solcVersion": "0.8.28",
+  "solcLongVersion": "0.8.28+commit.7893614a",
+  "compilerType": "solc",
+  "toolVersions": {
+    "hardhat": "3.4.5"
+  },
+  "userSourceNameMap": {
+    "contracts/AegisVault.sol": "project/contracts/AegisVault.sol"
+  },
+  "input": {
+    "language": "Solidity",
+    "settings": {
+      "evmVersion": "cancun",
+      "optimizer": {
+        "enabled": true,
+        "runs": 200
+      },
+      "outputSelection": {
+        "*": {
+          "": [
+            "ast"
+          ],
+          "*": [
+            "abi",
+            "evm.bytecode.linkReferences",
+            "evm.bytecode.object",
+            "evm.bytecode.opcodes",
+            "evm.bytecode.sourceMap",
+            "evm.deployedBytecode.immutableReferences",
+            "evm.deployedBytecode.linkReferences",
+            "evm.deployedBytecode.object",
+            "evm.deployedBytecode.opcodes",
+            "evm.deployedBytecode.sourceMap",
+            "evm.methodIdentifiers"
+          ]
+        }
+      },
+      "remappings": []
+    },
+    "sources": {
+      "project/contracts/AegisVault.sol": {
+        "content": "// SPDX-License-Identifier: MIT\npragma solidity ^0.8.28;\n\ncontract AegisVault {\n    struct Vault {\n        uint256 id;\n        address owner;\n        address heir;\n        string ipfsCid;\n        uint256 lastPing;\n        uint256 inactivityDelay;\n        bool revoked;\n        bool claimed;\n        bool locked;\n    }\n\n    uint256 private vaultCounter;\n    bool private reentrancyLock;\n\n    mapping(uint256 => Vault) private vaults;\n    mapping(address => uint256[]) private ownerVaults;\n    mapping(address => uint256[]) private heirVaults;\n\n    event VaultCreated(uint256 indexed vaultId, address indexed owner, address indexed heir);\n    event PingExecuted(uint256 indexed vaultId, uint256 timestamp);\n    event VaultClaimed(uint256 indexed vaultId, address indexed heir);\n    event VaultRevoked(uint256 indexed vaultId);\n    event VaultHeirUpdated(uint256 indexed vaultId, address indexed oldHeir, address indexed newHeir);\n    event VaultCidUpdated(uint256 indexed vaultId);\n    event VaultLocked(uint256 indexed vaultId);\n\n    modifier nonReentrant() {\n        require(!reentrancyLock, \"Reentrancy blocked\");\n        reentrancyLock = true;\n        _;\n        reentrancyLock = false;\n    }\n\n    modifier vaultExists(uint256 vaultId) {\n        require(vaults[vaultId].owner != address(0), \"Vault does not exist\");\n        _;\n    }\n\n    modifier onlyVaultOwner(uint256 vaultId) {\n        require(msg.sender == vaults[vaultId].owner, \"Only vault owner\");\n        _;\n    }\n\n    modifier onlyVaultHeir(uint256 vaultId) {\n        require(msg.sender == vaults[vaultId].heir, \"Only vault heir\");\n        _;\n    }\n\n    modifier notRevoked(uint256 vaultId) {\n        require(!vaults[vaultId].revoked, \"Vault revoked\");\n        _;\n    }\n\n    modifier notClaimed(uint256 vaultId) {\n        require(!vaults[vaultId].claimed, \"Vault already claimed\");\n        _;\n    }\n\n    function createVault(\n        address heir,\n        string calldata ipfsCid,\n        uint256 inactivityDelay\n    ) external returns (uint256) {\n        require(heir != address(0), \"Invalid heir\");\n        require(heir != msg.sender, \"Heir cannot be owner\");\n        require(bytes(ipfsCid).length > 0, \"IPFS CID required\");\n        require(inactivityDelay > 0, \"Delay required\");\n\n        vaultCounter++;\n        uint256 vaultId = vaultCounter;\n\n        vaults[vaultId] = Vault({\n            id: vaultId,\n            owner: msg.sender,\n            heir: heir,\n            ipfsCid: ipfsCid,\n            lastPing: block.timestamp,\n            inactivityDelay: inactivityDelay,\n            revoked: false,\n            claimed: false,\n            locked: false\n        });\n\n        ownerVaults[msg.sender].push(vaultId);\n        heirVaults[heir].push(vaultId);\n\n        emit VaultCreated(vaultId, msg.sender, heir);\n\n        return vaultId;\n    }\n\n    function ping(uint256 vaultId)\n        external\n        vaultExists(vaultId)\n        onlyVaultOwner(vaultId)\n        notRevoked(vaultId)\n        notClaimed(vaultId)\n    {\n        vaults[vaultId].lastPing = block.timestamp;\n\n        emit PingExecuted(vaultId, block.timestamp);\n    }\n\n    function updateHeir(\n        uint256 vaultId,\n        address newHeir,\n        string calldata newIpfsCid\n    )\n        external\n        vaultExists(vaultId)\n        onlyVaultOwner(vaultId)\n        notRevoked(vaultId)\n        notClaimed(vaultId)\n    {\n        Vault storage vault = vaults[vaultId];\n\n        require(!vault.locked, \"Vault locked\");\n        require(newHeir != address(0), \"Invalid heir\");\n        require(newHeir != vault.owner, \"Heir cannot be owner\");\n        require(bytes(newIpfsCid).length > 0, \"IPFS CID required\");\n\n        address oldHeir = vault.heir;\n        vault.heir = newHeir;\n        vault.ipfsCid = newIpfsCid;\n\n        _removeHeirVault(oldHeir, vaultId);\n        heirVaults[newHeir].push(vaultId);\n\n        emit VaultHeirUpdated(vaultId, oldHeir, newHeir);\n        emit VaultCidUpdated(vaultId);\n    }\n\n    function updateCid(uint256 vaultId, string calldata newIpfsCid)\n        external\n        vaultExists(vaultId)\n        onlyVaultOwner(vaultId)\n        notRevoked(vaultId)\n        notClaimed(vaultId)\n    {\n        require(bytes(newIpfsCid).length > 0, \"IPFS CID required\");\n\n        vaults[vaultId].ipfsCid = newIpfsCid;\n\n        emit VaultCidUpdated(vaultId);\n    }\n\n    function revokeVault(uint256 vaultId)\n        external\n        vaultExists(vaultId)\n        onlyVaultOwner(vaultId)\n        notRevoked(vaultId)\n        notClaimed(vaultId)\n    {\n        vaults[vaultId].revoked = true;\n\n        emit VaultRevoked(vaultId);\n    }\n\n    function lockVault(uint256 vaultId)\n        external\n        vaultExists(vaultId)\n        onlyVaultOwner(vaultId)\n        notRevoked(vaultId)\n        notClaimed(vaultId)\n    {\n        vaults[vaultId].locked = true;\n\n        emit VaultLocked(vaultId);\n    }\n\n    function claimVault(uint256 vaultId)\n        external\n        nonReentrant\n        vaultExists(vaultId)\n        onlyVaultHeir(vaultId)\n        notRevoked(vaultId)\n        notClaimed(vaultId)\n    {\n        Vault storage vault = vaults[vaultId];\n\n        require(block.timestamp > vault.lastPing + vault.inactivityDelay, \"Owner still active\");\n\n        vault.claimed = true;\n\n        emit VaultClaimed(vaultId, msg.sender);\n    }\n\n    function getVault(uint256 vaultId)\n        external\n        view\n        vaultExists(vaultId)\n        returns (Vault memory)\n    {\n        return vaults[vaultId];\n    }\n\n    function getOwnerVaults(address owner) external view returns (uint256[] memory) {\n        return ownerVaults[owner];\n    }\n\n    function getHeirVaults(address heir) external view returns (uint256[] memory) {\n        return heirVaults[heir];\n    }\n\n    function isClaimable(uint256 vaultId)\n        external\n        view\n        vaultExists(vaultId)\n        returns (bool)\n    {\n        Vault memory vault = vaults[vaultId];\n\n        if (vault.revoked || vault.claimed) {\n            return false;\n        }\n\n        return block.timestamp > vault.lastPing + vault.inactivityDelay;\n    }\n\n    function getVaultCount() external view returns (uint256) {\n        return vaultCounter;\n    }\n\n    function _removeHeirVault(address heir, uint256 vaultId) private {\n        uint256[] storage ids = heirVaults[heir];\n\n        for (uint256 i = 0; i < ids.length; i++) {\n            if (ids[i] == vaultId) {\n                ids[i] = ids[ids.length - 1];\n                ids.pop();\n                return;\n            }\n        }\n    }\n}\n"
+      }
+    }
+  }
+}
